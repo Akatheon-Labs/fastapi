@@ -1,5 +1,5 @@
-# Runner check for Akatheon Turbo 1.4.0-rc1 (temporary branch, deleted after). workflow_dispatch, pinned to
-# the action vendored in .github/actions/akatheon-turbo (1.4.0-rc1; Akatheon/turbo and @v1 untouched):
+# Runner check for Akatheon Turbo 1.4.0-rc2 (temporary branch, deleted after). workflow_dispatch, pinned to
+# the action vendored in .github/actions/akatheon-turbo (1.4.0-rc2; Akatheon/turbo and @v1 untouched):
 #   enforce-before-refresh: a PR-style enforce job on the showcase's 1.3.2 certificates (1.4 keeps the suite's cache key,
 #                           so it restores them) with no public key: every test runs, and fails on the planted .env bug;
 #   certificates (after it): refresh: records every test, signs the certificates and outputs their public key;
