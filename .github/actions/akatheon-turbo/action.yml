@@ -69,7 +69,7 @@ outputs:
     description: "plan: the sharded job's matrix as JSON (an include list of {group, splits}, and {bin} with bins), for strategy.matrix: fromJSON(...)"
     value: ${{ steps.run.outputs.matrix }}
   bins:
-    description: "plan: when the selection does not fit one job, its files packed longest first by recorded durations into the fewest jobs whose longest is within one shard's share, as JSON ({k, map}); pass it to each test job's `bins` (empty otherwise)"
+    description: "plan: when the selection does not fit one job, its files packed longest first by recorded durations into the fewest jobs whose longest is within one shard's share, as JSON ({k, map}, or {k, z} with the map compressed when it is long); pass it to each test job's `bins` (empty otherwise, and when even compressed it is too long to pass on)"
     value: ${{ steps.run.outputs.bins }}
   fits-one-job:
     description: "plan: true when one job runs the whole selection"
