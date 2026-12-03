@@ -1,7 +1,7 @@
 # Runner check for Akatheon Turbo 1.4.0-rc1 (temporary branch, deleted after). workflow_dispatch, pinned to
 # the action vendored in .github/actions/akatheon-turbo (1.4.0-rc1; Akatheon/turbo and @v1 untouched):
-#   enforce-before-refresh: a PR-style enforce job before any certificates of this suite exist: the full suite runs and
-#                           fails on the showroom's planted .env bug;
+#   enforce-before-refresh: a PR-style enforce job on the showcase's 1.3.2 certificates (1.4 keeps the suite's cache key,
+#                           so it restores them) with no public key: every test runs, and fails on the planted .env bug;
 #   certificates (after it): refresh: records every test, signs the certificates and outputs their public key;
 #   three plan pipelines (after certificates), each with its own change applied in every job: plan (before any install)
 #   -> the matrix and the bins it gives -> each test job runs its bin of the selection:
@@ -45,10 +45,11 @@ jobs:
           command: ${{ env.TEST_CMD }}
           license-key: ${{ secrets.AKATHEON_CI_TOKEN }}
           signing-key: ${{ secrets.AKATHEON_RECEIPT_KEY }}
-      - name: The step must fail (the full suite ran and hit the planted bug), with no certificates restored
+      - name: The step must fail (the full suite ran and hit the planted bug); 1.4 restores the showcase's 1.3.2 certificates (one key) and, with no public key given, runs every test
         run: |
           test "${{ steps.enforce.outcome }}" = failure
-          test ! -e .akatheon-ci/certs.json && echo "no certificates restored (1.3.1's entries are another key)"
+          ls .akatheon-ci/
+          grep -rh "tests selected" .akatheon-ci/receipt 2>/dev/null | head -2 || true
   secrets-probe:
     # 1.3.2's secrets rule on a real runner: the test command reads its ancestors' environments (the action's process,
     # the composite step's shell, the runner's worker) and reports which secret names appear, never values
