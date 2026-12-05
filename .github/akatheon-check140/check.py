@@ -3,7 +3,7 @@
 # fallback to the plain test command (which exits 0) cannot pass for Turbo.
 import json, os, sys
 
-VERSION = "1.4.0-rc5"
+VERSION = os.environ.get("TURBO_VERSION", "1.4.0-rc5")  # the staging check sets the release it runs
 what = sys.argv[1]
 assert os.path.isfile(os.path.join(os.environ["RUNNER_TEMP"], f"akatheon-turbo-{VERSION}", ".verified")), f"Turbo {VERSION} did not run"
 
@@ -47,7 +47,7 @@ elif what.startswith("plan-"):  # the plan's answers, read from the step's outpu
     elif what == "plan-one":
         assert o["skip"] == "false" and jobs == 1 == n and o["fits-one-job"] == "true", o
     elif what == "plan-every":
-        assert o["skip"] == "false" and jobs == n >= 1, o
+        assert o["skip"] == "false" and jobs == n > 1, o  # N shards: the selection does not fit one job
     elif what == "plan-codeowners":  # a CODEOWNERS change: every test (full-suite-on's default)
         assert o["skip"] == "false" and o["selected"] == o["known"] and int(o["known"]) > 5000 and jobs == n, o
     else:
