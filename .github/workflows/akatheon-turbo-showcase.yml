@@ -1,19 +1,27 @@
-# Runner check for Akatheon Turbo 1.4.0-rc4 (temporary branch, deleted after). workflow_dispatch, pinned to
-# the action vendored in .github/actions/akatheon-turbo (1.4.0-rc4; Akatheon/turbo and @v1 untouched):
-#   enforce-before-refresh: a PR-style enforce job on the showcase's 1.3.2 certificates (1.4 keeps the suite's cache key,
-#                           so it restores them) with no public key: every test runs, and fails on the planted .env bug;
-#   certificates (after it): refresh: records every test, signs the certificates and outputs their public key;
-#   three plan pipelines (after certificates), each with its own change applied in every job: plan (before any install)
-#   -> the matrix and the bins it gives -> each test job runs its bin of the selection:
-#     skip:  a README edit (nothing selected): no shard job runs;
-#     one:   the showroom's scoped-change PR (21 tests): one job;
-#     every: an edit to routing.get_request_handler (most tests): the selection packed by recorded durations into the
-#            fewest jobs within one shard's share (1.4), each job its bin;
-#   empty-share: a tiny change (a background-task tutorial, a few tests) on a fixed 4-group pytest-split matrix with no
-#                bins: the groups whose share of the selection is empty pass with nothing to run (1.4; 1.3.2 ran their
-#                share of the whole suite);
-#   flight: the planted .env bug enforced from the certificates: the selected tests fail, and the flight summary (what
-#           failed, suspects, the inputs the change touched) is in the job summary, with its time;
+# Runner check for Akatheon Turbo 1.4.0-rc5 (temporary branch akatheon-demo/check-140-rc5, deleted after).
+# workflow_dispatch, pinned to the action vendored in .github/actions/akatheon-turbo (1.4.0-rc5's action.yml and run.sh;
+# Akatheon/turbo and @v1 untouched). A fresh branch, so the first job restores the showcase branch's saved certificates
+# (the ones 1.3.2 saved with actions/cache v4) through the action's actions/cache v5.1.0 pin.
+#   enforce-before-refresh: a PR-style enforce job on those certificates with no public key: every test runs, and fails
+#                           on the planted .env bug;
+#   certificates (after it): refresh: the one-time full recording after an upgrade; signs the certificates and outputs
+#                           their public key; saved with actions/cache v5.1.0, restored by every later job;
+#   four plan pipelines (after certificates), each with its own change applied in every job: plan (before any install)
+#   -> the matrix, the bins, and 1.4's jobs and billed-minutes outputs -> each test job runs its bin of the selection:
+#     skip:       a README edit (nothing selected): 0 jobs, no shard job runs;
+#     one:        the showroom's scoped-change PR (21 tests): one job;
+#     every:      an edit to routing.get_request_handler (most tests): the job count billed the fewest runner minutes
+#                 within today's time (setup-seconds and runner-rate given);
+#     codeowners: a CODEOWNERS file added: the plan selects every test (full-suite-on's default), no test job run;
+#   empty-share: a tiny change on a fixed 4-group pytest-split matrix with no bins: empty shares pass with nothing to run;
+#   flight: the planted .env bug enforced from the certificates: the selected tests fail, the flight summary is written;
+#   rules: a README edit with always-run (two test files) and always-run-touching (a tutorial's folder): only the
+#          rules' tests run, and the receipt says what each rule added;
+#   deleted: a test file deleted beside a small change, enforced with a path argument (pytest ... tests): the deleted
+#            file's tests leave the selection, the run passes, and the receipt lists them as removed (1.3.3 failed here);
+#   deleted-fail: the same with test-removal: fail: the step fails on the removed tests alone;
+#   every Turbo step is followed by check.py, which first asserts that 1.4.0-rc5's archive was downloaded and verified
+#   on the runner (a fallback to the plain command cannot pass), then what the receipt or the plan said;
 #   the last job checks every other job's result.
 name: akatheon-turbo-check140
 on:
@@ -45,11 +53,13 @@ jobs:
           command: ${{ env.TEST_CMD }}
           license-key: ${{ secrets.AKATHEON_CI_TOKEN }}
           signing-key: ${{ secrets.AKATHEON_RECEIPT_KEY }}
-      - name: The step must fail (the full suite ran and hit the planted bug); 1.4 restores the showcase's 1.3.2 certificates (one key) and, with no public key given, runs every test
+      - name: The step must fail (the full suite ran and hit the planted bug); rc5 restores the showcase's 1.3.2 certificates (one key) and, with no public key given, runs every test
         run: |
           test "${{ steps.enforce.outcome }}" = failure
-          ls .akatheon-ci/
-          grep -rh "tests selected" .akatheon-ci/receipt 2>/dev/null | head -2 || true
+          ls -la .akatheon-ci/
+          python3 -c "import json; r = json.load(open('.akatheon-ci/receipt/receipt.json')); assert r['selected'] == r['known_tests'] or r.get('ran_every_test'), r; print('every test:', r['selected'], r.get('ran_every_test'))"
+      - name: Turbo 1.4.0-rc5 ran (archive verified on this runner) and wrote its receipt
+        run: python3 .github/akatheon-check140/check.py ran
   secrets-probe:
     # 1.3.2's secrets rule on a real runner: the test command reads its ancestors' environments (the action's process,
     # the composite step's shell, the runner's worker) and reports which secret names appear, never values
@@ -67,6 +77,8 @@ jobs:
         run: |
           cat "$RUNNER_TEMP/probe.txt"
           head -1 "$RUNNER_TEMP/probe.txt" | grep -qx NONE
+      - name: Turbo 1.4.0-rc5 ran (archive verified on this runner)
+        run: python3 .github/akatheon-check140/check.py verified
   certificates:
     needs: enforce-before-refresh
     if: ${{ !cancelled() }}
@@ -91,9 +103,12 @@ jobs:
           python3 - <<'PY'
           import json, os
           c = json.load(open(".akatheon-ci/certs.json")); s = json.load(open(".akatheon-ci/certs.sig"))
+          d = sum(1 for t in c["tests"].values() if "duration_ms" in t)
           print("tests", len(c["tests"]), "| recorder_format", c.get("recorder_format"), "| suite", c.get("suite"),
-                "| uncertified", c.get("uncertified"), "| python", c.get("python"),
-                "| with duration_ms", sum(1 for t in c["tests"].values() if "duration_ms" in t))
+                "| uncertified", c.get("uncertified"), "| python", c.get("python"), "| with duration_ms", d,
+                "| coordination", len(c.get("coordination") or []))
+          assert len(c["tests"]) > 5000 and d > 5000, "the upgrade's full recording"
+          assert os.path.isfile(os.path.join(os.environ["RUNNER_TEMP"], "akatheon-turbo-1.4.0-rc5", ".verified"))
           open(os.environ["GITHUB_OUTPUT"], "a").write(f"pk={s['public_key']}\n")
           PY
   plan-skip:
@@ -117,9 +132,17 @@ jobs:
           command: ${{ env.SPLIT_CMD }}
           license-key: ${{ secrets.AKATHEON_CI_TOKEN }}
           public-key: ${{ needs.certificates.outputs.pk }}
-      - name: The plan's answer
-        run: |
-          echo "skip -> skip=${{ steps.plan.outputs.skip }} fits-one-job=${{ steps.plan.outputs.fits-one-job }} selected=${{ steps.plan.outputs.selected }} known=${{ steps.plan.outputs.known }} basis=${{ steps.plan.outputs.basis }} matrix=${{ steps.plan.outputs.matrix }} bins=${{ steps.plan.outputs.bins }}"
+      - name: The plan's answer (1.4's jobs and billed-minutes among them)
+        env:
+          P_SKIP: ${{ steps.plan.outputs.skip }}
+          P_FITS_ONE_JOB: ${{ steps.plan.outputs.fits-one-job }}
+          P_SELECTED: ${{ steps.plan.outputs.selected }}
+          P_KNOWN: ${{ steps.plan.outputs.known }}
+          P_JOBS: ${{ steps.plan.outputs.jobs }}
+          P_BILLED_MINUTES: ${{ steps.plan.outputs.billed-minutes }}
+          P_MATRIX: ${{ steps.plan.outputs.matrix }}
+          P_BASIS: ${{ steps.plan.outputs.basis }}
+        run: python3 .github/akatheon-check140/check.py plan-skip
   plan-one:
     needs: certificates
     runs-on: ubuntu-24.04
@@ -141,9 +164,17 @@ jobs:
           command: ${{ env.SPLIT_CMD }}
           license-key: ${{ secrets.AKATHEON_CI_TOKEN }}
           public-key: ${{ needs.certificates.outputs.pk }}
-      - name: The plan's answer
-        run: |
-          echo "one -> skip=${{ steps.plan.outputs.skip }} fits-one-job=${{ steps.plan.outputs.fits-one-job }} selected=${{ steps.plan.outputs.selected }} known=${{ steps.plan.outputs.known }} basis=${{ steps.plan.outputs.basis }} matrix=${{ steps.plan.outputs.matrix }} bins=${{ steps.plan.outputs.bins }}"
+      - name: The plan's answer (1.4's jobs and billed-minutes among them)
+        env:
+          P_SKIP: ${{ steps.plan.outputs.skip }}
+          P_FITS_ONE_JOB: ${{ steps.plan.outputs.fits-one-job }}
+          P_SELECTED: ${{ steps.plan.outputs.selected }}
+          P_KNOWN: ${{ steps.plan.outputs.known }}
+          P_JOBS: ${{ steps.plan.outputs.jobs }}
+          P_BILLED_MINUTES: ${{ steps.plan.outputs.billed-minutes }}
+          P_MATRIX: ${{ steps.plan.outputs.matrix }}
+          P_BASIS: ${{ steps.plan.outputs.basis }}
+        run: python3 .github/akatheon-check140/check.py plan-one
   plan-every:
     needs: certificates
     runs-on: ubuntu-24.04
@@ -165,9 +196,19 @@ jobs:
           command: ${{ env.SPLIT_CMD }}
           license-key: ${{ secrets.AKATHEON_CI_TOKEN }}
           public-key: ${{ needs.certificates.outputs.pk }}
-      - name: The plan's answer
-        run: |
-          echo "every -> skip=${{ steps.plan.outputs.skip }} fits-one-job=${{ steps.plan.outputs.fits-one-job }} selected=${{ steps.plan.outputs.selected }} known=${{ steps.plan.outputs.known }} basis=${{ steps.plan.outputs.basis }} matrix=${{ steps.plan.outputs.matrix }} bins=${{ steps.plan.outputs.bins }}"
+          setup-seconds: 60
+          runner-rate: "0.008"
+      - name: The plan's answer (1.4's jobs and billed-minutes among them)
+        env:
+          P_SKIP: ${{ steps.plan.outputs.skip }}
+          P_FITS_ONE_JOB: ${{ steps.plan.outputs.fits-one-job }}
+          P_SELECTED: ${{ steps.plan.outputs.selected }}
+          P_KNOWN: ${{ steps.plan.outputs.known }}
+          P_JOBS: ${{ steps.plan.outputs.jobs }}
+          P_BILLED_MINUTES: ${{ steps.plan.outputs.billed-minutes }}
+          P_MATRIX: ${{ steps.plan.outputs.matrix }}
+          P_BASIS: ${{ steps.plan.outputs.basis }}
+        run: python3 .github/akatheon-check140/check.py plan-every
       - name: The bins travel compressed (fastapi's map is over 16 KiB as plain JSON)
         env:
           BINS: ${{ steps.plan.outputs.bins }}
@@ -189,6 +230,8 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - run: uv sync --locked --no-dev --group tests --extra all --python 3.12 && uv pip install --python .venv/bin/python pytest-split && echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - uses: ./.github/actions/akatheon-turbo
+      - name: Turbo 1.4.0-rc5 ran (archive verified on this runner) and wrote its receipt
+        run: python3 .github/akatheon-check140/check.py ran
         with:
           mode: enforce
           command: .venv/bin/python -m pytest -p no:cacheprovider --splits ${{ matrix.splits }} --group ${{ matrix.group }} tests
@@ -214,6 +257,8 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - run: uv sync --locked --no-dev --group tests --extra all --python 3.12 && uv pip install --python .venv/bin/python pytest-split && echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - uses: ./.github/actions/akatheon-turbo
+      - name: Turbo 1.4.0-rc5 ran (archive verified on this runner) and wrote its receipt
+        run: python3 .github/akatheon-check140/check.py ran
         with:
           mode: enforce
           command: .venv/bin/python -m pytest -p no:cacheprovider --splits ${{ matrix.splits }} --group ${{ matrix.group }} tests
@@ -239,6 +284,8 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - run: uv sync --locked --no-dev --group tests --extra all --python 3.12 && uv pip install --python .venv/bin/python pytest-split && echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - uses: ./.github/actions/akatheon-turbo
+      - name: Turbo 1.4.0-rc5 ran (archive verified on this runner) and wrote its receipt
+        run: python3 .github/akatheon-check140/check.py ran
         with:
           mode: enforce
           command: .venv/bin/python -m pytest -p no:cacheprovider --splits ${{ matrix.splits }} --group ${{ matrix.group }} tests
@@ -264,6 +311,8 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - run: uv sync --locked --no-dev --group tests --extra all --python 3.12 && uv pip install --python .venv/bin/python pytest-split && echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - uses: ./.github/actions/akatheon-turbo
+      - name: Turbo 1.4.0-rc5 ran (archive verified on this runner) and wrote its receipt
+        run: python3 .github/akatheon-check140/check.py ran
         with:
           mode: enforce
           command: .venv/bin/python -m pytest -p no:cacheprovider --splits 4 --group ${{ matrix.group }} tests
@@ -296,13 +345,117 @@ jobs:
           test "${{ steps.enforce.outcome }}" = failure
           test -s .akatheon-ci/receipt/flight.md && head -40 .akatheon-ci/receipt/flight.md
           python3 -c "import json; r=json.load(open('.akatheon-ci/receipt/flight.json')); print('flight analysis_s', r.get('analysis_s'), '| failures', len(r.get('failures', [])))"
+      - name: Turbo 1.4.0-rc5 ran (archive verified on this runner) and wrote its receipt
+        run: python3 .github/akatheon-check140/check.py ran
+  plan-codeowners:
+    needs: certificates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: The scenario's change (no install in this job)
+        run: bash .github/akatheon-check140/change.sh codeowners
+      - uses: ./.github/actions/akatheon-turbo
+        id: plan
+        with:
+          mode: plan
+          command: ${{ env.SPLIT_CMD }}
+          license-key: ${{ secrets.AKATHEON_CI_TOKEN }}
+          public-key: ${{ needs.certificates.outputs.pk }}
+      - name: The plan's answer (every test)
+        env:
+          P_SKIP: ${{ steps.plan.outputs.skip }}
+          P_FITS_ONE_JOB: ${{ steps.plan.outputs.fits-one-job }}
+          P_SELECTED: ${{ steps.plan.outputs.selected }}
+          P_KNOWN: ${{ steps.plan.outputs.known }}
+          P_JOBS: ${{ steps.plan.outputs.jobs }}
+          P_BILLED_MINUTES: ${{ steps.plan.outputs.billed-minutes }}
+          P_MATRIX: ${{ steps.plan.outputs.matrix }}
+          P_BASIS: ${{ steps.plan.outputs.basis }}
+        run: python3 .github/akatheon-check140/check.py plan-codeowners
+  rules:
+    needs: certificates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - run: bash .github/akatheon-check140/change.sh skip
+      - uses: astral-sh/setup-uv@v5
+      - name: Install (uv, Python 3.12, the tests group and every extra)
+        run: uv sync --locked --no-dev --group tests --extra all --python 3.12 && echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/akatheon-turbo
+        with:
+          mode: enforce
+          command: ${{ env.TEST_CMD }}
+          license-key: ${{ secrets.AKATHEON_CI_TOKEN }}
+          signing-key: ${{ secrets.AKATHEON_RECEIPT_KEY }}
+          public-key: ${{ needs.certificates.outputs.pk }}
+          always-run: |
+            tests/test_put_no_body.py
+            # a comment line, left out
+            tests/test_default_response_class.py
+          always-run-touching: |
+            docs_src/background_tasks/**
+      - name: Only the rules' tests ran, and the receipt says what each rule added
+        run: python3 .github/akatheon-check140/check.py rules
+  deleted:
+    needs: certificates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - run: bash .github/akatheon-check140/change.sh deleted
+      - uses: astral-sh/setup-uv@v5
+      - name: Install (uv, Python 3.12, the tests group and every extra)
+        run: uv sync --locked --no-dev --group tests --extra all --python 3.12 && echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/akatheon-turbo
+        with:
+          mode: enforce
+          command: ${{ env.TEST_CMD }}
+          license-key: ${{ secrets.AKATHEON_CI_TOKEN }}
+          signing-key: ${{ secrets.AKATHEON_RECEIPT_KEY }}
+          public-key: ${{ needs.certificates.outputs.pk }}
+      - name: The run passed, and the deleted file's tests are listed as removed
+        run: python3 .github/akatheon-check140/check.py deleted
+  deleted-fail:
+    needs: certificates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - run: bash .github/akatheon-check140/change.sh deleted
+      - uses: astral-sh/setup-uv@v5
+      - name: Install (uv, Python 3.12, the tests group and every extra)
+        run: uv sync --locked --no-dev --group tests --extra all --python 3.12 && echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/akatheon-turbo
+        id: enforce
+        continue-on-error: true
+        with:
+          mode: enforce
+          command: ${{ env.TEST_CMD }}
+          license-key: ${{ secrets.AKATHEON_CI_TOKEN }}
+          signing-key: ${{ secrets.AKATHEON_RECEIPT_KEY }}
+          public-key: ${{ needs.certificates.outputs.pk }}
+          test-removal: fail
+      - name: The step failed on the removed tests alone (the tests it ran passed)
+        run: |
+          test "${{ steps.enforce.outcome }}" = failure
+          python3 .github/akatheon-check140/check.py deleted-fail
   tests-done:
-    needs: [secrets-probe, plan-skip, plan-one, plan-every, tests-skip, tests-one, tests-every, empty-share, flight]
+    needs: [secrets-probe, plan-skip, plan-one, plan-every, plan-codeowners, tests-skip, tests-one, tests-every, empty-share, flight, rules, deleted, deleted-fail]
     if: always()
     runs-on: ubuntu-24.04
     steps:
       - run: |
-          for r in "${{ needs.secrets-probe.result }}" "${{ needs.plan-skip.result }}" "${{ needs.plan-one.result }}" "${{ needs.plan-every.result }}" "${{ needs.empty-share.result }}" "${{ needs.flight.result }}"; do test "$r" = success; done
+          for r in "${{ needs.secrets-probe.result }}" "${{ needs.plan-skip.result }}" "${{ needs.plan-one.result }}" "${{ needs.plan-every.result }}" "${{ needs.plan-codeowners.result }}" "${{ needs.empty-share.result }}" "${{ needs.flight.result }}" "${{ needs.rules.result }}" "${{ needs.deleted.result }}" "${{ needs.deleted-fail.result }}"; do test "$r" = success; done
           for r in "${{ needs.tests-skip.result }}" "${{ needs.tests-one.result }}" "${{ needs.tests-every.result }}"; do test "$r" = success || test "$r" = skipped; done
           test "${{ needs.plan-skip.outputs.skip }}" = true && test "${{ needs.tests-skip.result }}" = skipped
           echo "skip: no shard job ran | one: ${{ needs.plan-one.outputs.matrix }} | every: ${{ needs.plan-every.outputs.matrix }} bins ${{ needs.plan-every.outputs.bins }}"

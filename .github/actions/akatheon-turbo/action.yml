@@ -35,7 +35,7 @@ inputs:
     description: "Your Akatheon Turbo key (secrets.AKATHEON_CI_TOKEN). Public repositories need none; a private one without a valid key runs every test, with a notice, and never fails because of it"
     default: ""
   telemetry:
-    description: "on (default with a key): the run's numeric summary (counts, seconds, commit and receipt hashes; never code, paths, test names or logs) goes to Akatheon, which also checks the subscription before the run | off (Enterprise keys only)"
+    description: "on (default with a key): the run's numeric summary (counts, seconds, commit and receipt hashes; never code, paths, test names or logs) goes to Akatheon, which also checks the subscription, never holding up the tests | off (Enterprise keys only): nothing is sent"
     default: "on"
   job-key:
     description: "Matrix workflows: the matrix as JSON (toJSON of the matrix context, in an expression), so each matrix job's summary counts once"
@@ -55,6 +55,24 @@ inputs:
   bin:
     description: "Sharded test jobs with bins: this job's bin, `matrix.bin` (default - the command's --group less one)"
     default: ""
+  setup-seconds:
+    description: "plan: the seconds a test job spends before its first test (checkout, install); the plan picks the number of jobs billed the fewest runner minutes that ends no later than today (default - 90)"
+    default: ""
+  runner-rate:
+    description: "plan: the price of one billed runner minute, to show the estimate in money in the summary (optional)"
+    default: ""
+  always-run:
+    description: "Test files or test IDs, one per line, that run on every pull request (a smoke or contract test; * and ** as in paths)"
+    default: ""
+  always-run-touching:
+    description: "File patterns, one per line (auth/**, billing/**): every test that read, loaded or ran a matching file runs on every pull request"
+    default: ""
+  full-suite-on:
+    description: "What else runs every test: codeowners (the default: a change to CODEOWNERS), file patterns one per line, or none. A change to the running workflow or a dependency manifest always runs every test"
+    default: ""
+  test-removal:
+    description: "report (default): the receipt lists the tests a change removes | fail: the job also fails when a change removes tests"
+    default: ""
 outputs:
   selected:
     description: Tests selected
@@ -69,8 +87,14 @@ outputs:
     description: "plan: the sharded job's matrix as JSON (an include list of {group, splits}, and {bin} with bins), for strategy.matrix: fromJSON(...)"
     value: ${{ steps.run.outputs.matrix }}
   bins:
-    description: "plan: when the selection does not fit one job, its files packed longest first by recorded durations into the fewest jobs whose longest is within one shard's share, as JSON ({k, map}, or {k, z} with the map compressed when it is long); pass it to each test job's `bins` (empty otherwise, and when even compressed it is too long to pass on)"
+    description: "plan: when the selection does not fit one job, its files packed longest first by recorded durations into the number of jobs billed the fewest runner minutes whose longest is within one shard's share, as JSON ({k, map}, or {k, z} with the map compressed when it is long); pass it to each test job's `bins` (empty otherwise, and when even compressed it is too long to pass on)"
     value: ${{ steps.run.outputs.bins }}
+  jobs:
+    description: "plan: how many test jobs the matrix starts (0 when no test need run)"
+    value: ${{ steps.run.outputs.jobs }}
+  billed-minutes:
+    description: "plan: the estimated runner minutes the plan and its test jobs are billed, where test times are known (each job by the started minute, setup-seconds each)"
+    value: ${{ steps.run.outputs.billed-minutes }}
   fits-one-job:
     description: "plan: true when one job runs the whole selection"
     value: ${{ steps.run.outputs.fits-one-job }}
@@ -94,7 +118,7 @@ runs:
     - name: Restore certificates
       id: restore
       if: inputs.mode != 'record'
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
       with:
         path: |
           ${{ inputs.certs-dir }}/certs.json
@@ -122,11 +146,17 @@ runs:
         AKCI_ONE_JOB_MAX: ${{ inputs.one-job-max }}
         AKCI_BINS: ${{ inputs.bins }}
         AKCI_BIN: ${{ inputs.bin }}
+        AKCI_SETUP_SECONDS: ${{ inputs.setup-seconds }}
+        AKCI_RUNNER_RATE: ${{ inputs.runner-rate }}
+        AKCI_ALWAYS_RUN: ${{ inputs.always-run }}
+        AKCI_ALWAYS_RUN_TOUCHING: ${{ inputs.always-run-touching }}
+        AKCI_FULL_SUITE_ON: ${{ inputs.full-suite-on }}
+        AKCI_TEST_REMOVAL: ${{ inputs.test-removal }}
         AKCI_GITHUB_TOKEN: ${{ github.token }}
       run: exec bash "${{ github.action_path }}/run.sh"
     - name: Save certificates
       if: inputs.mode == 'record' || inputs.mode == 'refresh'
-      uses: actions/cache/save@v4
+      uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
       with:
         path: |
           ${{ inputs.certs-dir }}/certs.json
